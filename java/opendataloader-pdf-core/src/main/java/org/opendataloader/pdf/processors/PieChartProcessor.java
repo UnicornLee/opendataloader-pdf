@@ -60,4 +60,21 @@ public final class PieChartProcessor {
         BarChartProcessor.processChartGroups(pageContents, groupedShapeChunks, imagesUtils, pageNumber,
                 ShapeChunk.TYPE_PIE_CHART);
     }
+
+    /**
+     * Processes every pie-chart group of a page, see
+     * {@link #processPieChartGroups(List, List, ImagesUtils, int)}.
+     *
+     * @param pageWidth  page width (pt); used to keep the screenshot inside the page
+     * @param pageHeight page height (pt); used to keep the screenshot inside the page
+     */
+    public static void processPieChartGroups(List<IObject> pageContents,
+                                             List<List<IObject>> groupedShapeChunks,
+                                             ImagesUtils imagesUtils,
+                                             int pageNumber,
+                                             double pageWidth,
+                                             double pageHeight) {
+        BarChartProcessor.processChartGroups(pageContents, groupedShapeChunks, imagesUtils, pageNumber,
+                ShapeChunk.TYPE_PIE_CHART, pageWidth, pageHeight);
+    }
 }

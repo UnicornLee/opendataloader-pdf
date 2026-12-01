@@ -921,13 +921,16 @@ public class DocumentProcessor {
                     List<List<IObject>> groupedShapeChunks = ShapeRecognizer.groupShapes(shapeChunks);
                     boolean arrowDriven = ShapeRecognizer.containsArrowHeader(shapeChunks);
                     if (groupedShapeChunks != null && !groupedShapeChunks.isEmpty()) {
-                        BarChartProcessor.processBarChartGroups(pageContents, groupedShapeChunks, imagesUtils, pageNumber);
-                        PieChartProcessor.processPieChartGroups(pageContents, groupedShapeChunks, imagesUtils, pageNumber);
+                        BarChartProcessor.processBarChartGroups(pageContents, groupedShapeChunks, imagesUtils, pageNumber,
+                                pageWidths[pageNumber], pageHeights[pageNumber]);
+                        PieChartProcessor.processPieChartGroups(pageContents, groupedShapeChunks, imagesUtils, pageNumber,
+                                pageWidths[pageNumber], pageHeights[pageNumber]);
                         // Line charts are claimed last: their data path is a plain polyline, and
                         // running after the bar/pie passes keeps chart columns from being read as
                         // one. Must stay before the flowchart pass, whose regular-table veto would
                         // otherwise drop the plot frame the line preprocessing turned into a table.
-                        LineChartProcessor.processLineChartGroups(pageContents, groupedShapeChunks, imagesUtils, pageNumber);
+                        LineChartProcessor.processLineChartGroups(pageContents, groupedShapeChunks, imagesUtils, pageNumber,
+                                pageWidths[pageNumber], pageHeights[pageNumber]);
                     }
                     // When the page has arrowheads, the diagram regions are grown from them
                     // instead: the arrows already connect the parts of the diagram, which the
@@ -1642,7 +1645,19 @@ public class DocumentProcessor {
                                 drawing.rect.x1, drawing.rect.y1);
                         if (drawing.type == GetDrawings.PaintType.FILL
                                 || drawing.type == GetDrawings.PaintType.FILL_STROKE) {
-                            fillBoxes.add(box);
+                            // White fills are invisible on the default white page
+                            // background: they are decorative backgrounds, table row
+                            // stripes or table cell plates - never chart elements. The
+                            // artifact path already drops such shapes (see
+                            // ShapeRecognizer.isWhite); the PDFBox fallback has to do the
+                            // same, otherwise a table whose cells are painted white is
+                            // clustered into a "pie chart" and replaced by a screenshot.
+                            // Only the fill-box branch is filtered: the curved-path
+                            // branch below keeps white rounded rectangles, which are
+                            // flowchart nodes.
+                            if (!ShapeRecognizer.isWhiteRgb(drawing.fillColor)) {
+                                fillBoxes.add(box);
+                            }
                         }
                         if (!drawing.hasCurve) {
                             continue;

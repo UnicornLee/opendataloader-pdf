@@ -68,4 +68,21 @@ public final class LineChartProcessor {
         BarChartProcessor.processChartGroups(pageContents, groupedShapeChunks, imagesUtils, pageNumber,
                 ShapeChunk.TYPE_LINE_CHART);
     }
+
+    /**
+     * Processes every line-chart group of a page, see
+     * {@link #processLineChartGroups(List, List, ImagesUtils, int)}.
+     *
+     * @param pageWidth   page width (pt); used to keep the screenshot inside the page
+     * @param pageHeight  page height (pt); used to keep the screenshot inside the page
+     */
+    public static void processLineChartGroups(List<IObject> pageContents,
+                                              List<List<IObject>> groupedShapeChunks,
+                                              ImagesUtils imagesUtils,
+                                              int pageNumber,
+                                              double pageWidth,
+                                              double pageHeight) {
+        BarChartProcessor.processChartGroups(pageContents, groupedShapeChunks, imagesUtils, pageNumber,
+                ShapeChunk.TYPE_LINE_CHART, pageWidth, pageHeight);
+    }
 }

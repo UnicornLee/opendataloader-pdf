@@ -18,7 +18,13 @@ package org.opendataloader.pdfbox;
 import org.apache.pdfbox.contentstream.PDFGraphicsStreamEngine;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceCMYK;
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceGray;
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
+import org.apache.pdfbox.pdmodel.graphics.state.PDGraphicsState;
 
 import java.awt.geom.GeneralPath;
 import java.awt.geom.Point2D;
@@ -52,6 +58,16 @@ public class GetDrawings {
         /** True when the path used curve segments (e.g. a rounded rectangle). */
         public boolean hasCurve;
         public Rect rect;
+        /**
+         * Non-stroking (fill) colour of the path as {@code 0xRRGGBB}, or {@code null}
+         * when the colour could not be resolved (pattern / shading fills, exotic colour
+         * spaces, or a stroke-only path).
+         *
+         * <p>The colour lets the callers drop invisible fills: a shape painted white on
+         * the default white page background carries no information and is almost always a
+         * decorative background or a table cell, not a chart element.</p>
+         */
+        public Integer fillColor;
         /**
          * Bounding box of every subpath, in the order the path drew them.
          *
@@ -156,6 +172,9 @@ public class GetDrawings {
             drawing.type = type;
             drawing.closePath = closed;
             drawing.hasCurve = hasCurve;
+            if (type == PaintType.FILL || type == PaintType.FILL_STROKE) {
+                drawing.fillColor = currentFillColor();
+            }
             Rectangle2D bounds = path.getBounds2D();
             if (!bounds.isEmpty()) {
                 Rect rect = new Rect();
@@ -168,6 +187,66 @@ public class GetDrawings {
             drawing.subpathRects = computeSubpathRects(path);
             drawings.add(drawing);
             resetPath();
+        }
+
+        /**
+         * Returns the colour the current path is filled with, as {@code 0xRRGGBB}, or
+         * {@code null} when it cannot be determined.
+         *
+         * <p>The graphics state holds the colour that is active while the path is
+         * painted, so it is read at the moment the path is recorded. Pattern and
+         * shading fills have no colour of their own and are reported as unknown.</p>
+         */
+        private Integer currentFillColor() {
+            try {
+                PDGraphicsState state = getGraphicsState();
+                if (state == null) {
+                    return null;
+                }
+                PDColor color = state.getNonStrokingColor();
+                if (color == null || color.isPattern()) {
+                    return null;
+                }
+                float[] components = color.getComponents();
+                PDColorSpace space = color.getColorSpace();
+                if (components != null && space instanceof PDDeviceRGB && components.length >= 3) {
+                    return rgb(components[0], components[1], components[2]);
+                }
+                if (components != null && space instanceof PDDeviceGray && components.length >= 1) {
+                    return rgb(components[0], components[0], components[0]);
+                }
+                if (components != null && space instanceof PDDeviceCMYK && components.length >= 4) {
+                    float c = components[0];
+                    float m = components[1];
+                    float y = components[2];
+                    float k = components[3];
+                    return rgb((1.0f - c) * (1.0f - k),
+                            (1.0f - m) * (1.0f - k),
+                            (1.0f - y) * (1.0f - k));
+                }
+                // ICC-based and other exotic spaces: let PDFBox convert them, but only
+                // once per path and never fail the collection over it.
+                return color.toRGB() & 0xFFFFFF;
+            } catch (IOException | RuntimeException e) {
+                return null;
+            }
+        }
+
+        /** Packs three 0..1 channels into {@code 0xRRGGBB}. */
+        private static int rgb(float red, float green, float blue) {
+            int r = clampChannel(red);
+            int g = clampChannel(green);
+            int b = clampChannel(blue);
+            return (r << 16) | (g << 8) | b;
+        }
+
+        /** Converts a 0..1 channel into 0..255. */
+        private static int clampChannel(float value) {
+            int channel = Math.round(value * 255.0f);
+            if (channel < 0) {
+                return 0;
+            }
+            return Math.min(channel, 255);
         }
 
         /**

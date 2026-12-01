@@ -213,6 +213,23 @@ public final class BarChartProcessor {
     }
 
     /**
+     * Processes every bar-chart shape group of a page, see
+     * {@link #processBarChartGroups(List, List, ImagesUtils, int)}.
+     *
+     * @param pageWidth  page width (pt); used to keep the screenshot inside the page
+     * @param pageHeight page height (pt); used to keep the screenshot inside the page
+     */
+    public static void processBarChartGroups(List<IObject> pageContents,
+                                              List<List<IObject>> groupedShapeChunks,
+                                              ImagesUtils imagesUtils,
+                                              int pageNumber,
+                                              double pageWidth,
+                                              double pageHeight) {
+        processChartGroups(pageContents, groupedShapeChunks, imagesUtils, pageNumber,
+                ShapeChunk.TYPE_BAR_CHART, pageWidth, pageHeight);
+    }
+
+    /**
      * Shared chart-region processor for any chart type. A group is processed when
      * it contains at least one {@link ShapeChunk} of {@code chartType}; the region
      * is then grown by absorbing neighbouring shape groups and page contents, and
@@ -229,9 +246,31 @@ public final class BarChartProcessor {
                                    ImagesUtils imagesUtils,
                                    int pageNumber,
                                    String chartType) {
+        processChartGroups(pageContents, groupedShapeChunks, imagesUtils, pageNumber, chartType, 0.0, 0.0);
+    }
+
+    /**
+     * Shared chart-region processor for any chart type, see
+     * {@link #processChartGroups(List, List, ImagesUtils, int, String)}.
+     *
+     * @param pageWidth  page width (pt); with {@code pageHeight} it enables the
+     *                   page-level guard that keeps the screenshot inside the page
+     * @param pageHeight page height (pt)
+     */
+    static void processChartGroups(List<IObject> pageContents,
+                                   List<List<IObject>> groupedShapeChunks,
+                                   ImagesUtils imagesUtils,
+                                   int pageNumber,
+                                   String chartType,
+                                   double pageWidth,
+                                   double pageHeight) {
         if (pageContents == null || imagesUtils == null || groupedShapeChunks == null) {
             return;
         }
+        // Page rectangle in y-up coordinates, used to keep the screenshot on the page.
+        BoundingBox pageBox = pageWidth > 0 && pageHeight > 0
+                ? new BoundingBox(pageNumber, 0, 0, pageWidth, pageHeight)
+                : null;
         boolean[] skipped = new boolean[groupedShapeChunks.size()];
         for (int i = 0; i < groupedShapeChunks.size(); i++) {
             List<IObject> group = groupedShapeChunks.get(i);
@@ -315,12 +354,38 @@ public final class BarChartProcessor {
             expandToChartRegion(pageContents, screenshotBox, absorbedShapes, absorbedContents,
                     groupedShapeChunks, skipped, chartType);
 
+            // 4. Keep the screenshot on the page. A chart region may reach past the
+            //    page edge (a table whose white cells were clustered into a bogus pie
+            //    chart reaches far outside the page): the crop would then cover no
+            //    page content, and the reported coordinates would leave the page area.
+            if (pageBox != null) {
+                clampToPage(screenshotBox, pageBox);
+                if (screenshotBox.getWidth() <= 0 || screenshotBox.getHeight() <= 0) {
+                    // Nothing of the group is on the page: keep the page contents
+                    // untouched instead of emitting an empty screenshot.
+                    continue;
+                }
+            }
+
             pageContents.removeAll(absorbedContents);
             pageContents.removeAll(absorbedShapes);
             ImageChunk imageChunk = new ImageChunk(screenshotBox);
             imagesUtils.saveImageChunk(imageChunk);
             pageContents.add(imageChunk);
         }
+    }
+
+    /**
+     * Cuts {@code box} down to the page rectangle.
+     *
+     * <p>The result may be empty (or inverted) when the box lies completely outside
+     * the page; the caller checks the size before using it.</p>
+     */
+    private static void clampToPage(BoundingBox box, BoundingBox pageBox) {
+        box.setLeftX(Math.max(box.getLeftX(), pageBox.getLeftX()));
+        box.setBottomY(Math.max(box.getBottomY(), pageBox.getBottomY()));
+        box.setRightX(Math.min(box.getRightX(), pageBox.getRightX()));
+        box.setTopY(Math.min(box.getTopY(), pageBox.getTopY()));
     }
 
     /**

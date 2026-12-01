@@ -76,6 +76,12 @@ public class ShapeRecognizer {
      * not meaningful chart elements.
      */
     private static final double WHITE_EPSILON = 0.005;
+    /**
+     * Smallest 8-bit channel value that still counts as white, i.e.
+     * {@code ceil(255 * (1 - WHITE_EPSILON))}. Used by the PDFBox fallback, which
+     * reports colours as {@code 0xRRGGBB} instead of normalised doubles.
+     */
+    private static final int WHITE_CHANNEL_MIN = (int) Math.ceil(255 * (1.0 - WHITE_EPSILON));
     /** A line is considered a filled rectangle if its thickness is at least this
      *  fraction of the smaller bounding-box dimension. */
     private static final double FILLED_RECTANGLE_RATIO = 0.5;
@@ -2120,6 +2126,33 @@ public class ShapeRecognizer {
             }
         }
         return true;
+    }
+
+    /**
+     * Returns true when the {@code 0xRRGGBB} colour is white (or near-white).
+     *
+     * <p>Same rule as {@link #isWhite(double[])}, expressed on the 8-bit channels the
+     * PDFBox fallback reports. An unknown colour ({@code null}) is not white: it must
+     * not silently drop a shape whose colour could not be resolved.</p>
+     *
+     * @param rgb colour as {@code 0xRRGGBB}, or {@code null} when unknown
+     * @return true when every channel is within {@link #WHITE_EPSILON} of full white
+     */
+    static boolean isWhiteRgb(Integer rgb) {
+        if (rgb == null) {
+            return false;
+        }
+        return isWhiteChannel((rgb >> 16) & 0xFF)
+                && isWhiteChannel((rgb >> 8) & 0xFF)
+                && isWhiteChannel(rgb & 0xFF);
+    }
+
+    /**
+     * Returns true when a single 8-bit channel counts as white, i.e. it is at least
+     * {@code 255 * (1 - WHITE_EPSILON)}.
+     */
+    private static boolean isWhiteChannel(int channel) {
+        return channel >= WHITE_CHANNEL_MIN;
     }
 
     /**
