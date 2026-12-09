@@ -70,6 +70,13 @@ public class ContentFilterProcessor {
         // so the tofu boxes (a rectangle with a diagonal) become the intended square / bullet.
         // Substitution is 1:1, so per-symbol geometry (getSymbolEnds) stays valid.
         SymbolFontMapper.normalizeSymbolFontText(pageContents);
+        // Drop text watermarks (diagonal runs) before any pass that merges chunks: a merged
+        // watermark takes the slant of the paragraph it was merged into, and can no longer be
+        // told apart from the body text it covers.
+        if (config.getFilterConfig().isFilterWatermark()) {
+            WatermarkProcessor.filterWatermarks(pageNumber, pageContents);
+            pageContents = DocumentProcessor.removeNullObjectsFromList(pageContents);
+        }
         // Drop text the PDF painted several times on top of itself (fake-bold overprint). Runs
         // before removeSameTextChunks because it works on the per-symbol geometry, which the
         // value-equality based passes cannot use once the copies were re-chunked differently.

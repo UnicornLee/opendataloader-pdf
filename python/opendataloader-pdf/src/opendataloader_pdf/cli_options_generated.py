@@ -52,7 +52,7 @@ CLI_OPTIONS: List[Dict[str, Any]] = [
         "type": "string",
         "required": False,
         "default": None,
-        "description": "Disable content safety filters. Values: all, hidden-text, off-page, tiny, hidden-ocg, background",
+        "description": "Disable content safety filters. Values: all, hidden-text, off-page, tiny, hidden-ocg, background, watermark",
     },
     {
         "name": "sanitize",

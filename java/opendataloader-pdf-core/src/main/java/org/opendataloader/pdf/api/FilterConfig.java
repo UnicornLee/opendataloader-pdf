@@ -34,6 +34,7 @@ public class FilterConfig {
     private boolean filterTinyText = true;
     private boolean filterHiddenOCG = true;
     private boolean filterBackgrounds = true;
+    private boolean filterWatermark = true;
     private boolean filterSensitiveData = false;
     private boolean halfWidthToFullWidth = false;
     private final List<SanitizationRule> filterRules;
@@ -218,6 +219,31 @@ public class FilterConfig {
      */
     public void setFilterBackgrounds(boolean filterBackgrounds) {
         this.filterBackgrounds = filterBackgrounds;
+    }
+
+    /**
+     * Checks if the processor should remove text watermarks.
+     *
+     * @return true if filter is enabled, false otherwise.
+     */
+    public boolean isFilterWatermark() {
+        return filterWatermark;
+    }
+
+    /**
+     * Enables or disables removal of text watermarks.
+     *
+     * <p>A watermark painted as text is recognised by its diagonal baseline: the runs this
+     * filter targets are rotated, while body text, table cells, headings and footers are
+     * horizontal and rotated table headers are vertical. Detection is intentionally
+     * aggressive — a diagonal run is dropped even when it appears only once — so a document
+     * that rotates a single label (an axis caption, a rotated annotation) loses that label
+     * too. Disable this filter for such documents.</p>
+     *
+     * @param filterWatermark true to enable filter, false to disable.
+     */
+    public void setFilterWatermark(boolean filterWatermark) {
+        this.filterWatermark = filterWatermark;
     }
 
     /**

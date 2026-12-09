@@ -134,6 +134,31 @@ class CLIOptionsContentSafetyTest {
     }
 
     @Test
+    void watermarkFilterIsOnByDefault() throws Exception {
+        Config config = parseArgs("--output-dir", "/tmp");
+        assertTrue(config.getFilterConfig().isFilterWatermark(),
+                "watermark removal stays on unless explicitly disabled");
+    }
+
+    @Test
+    void contentSafetyOffWatermarkKeepsDiagonalText() throws Exception {
+        Config config = parseArgs("--output-dir", "/tmp", "--content-safety-off", "watermark");
+        assertFalse(config.getFilterConfig().isFilterWatermark(),
+                "--content-safety-off watermark should disable the watermark filter");
+        // The other filters are untouched by this value.
+        assertTrue(config.getFilterConfig().isFilterBackgrounds());
+        assertTrue(config.getFilterConfig().isFilterTinyText());
+        assertTrue(config.getFilterConfig().isFilterOutOfPage());
+    }
+
+    @Test
+    void contentSafetyOffAllAlsoDisablesWatermarkFilter() throws Exception {
+        Config config = parseArgs("--output-dir", "/tmp", "--content-safety-off", "all");
+        assertFalse(config.getFilterConfig().isFilterWatermark(),
+                "'all' should cover every filter, including watermarks");
+    }
+
+    @Test
     void sanitizeRulesFileEnablesSanitizeAndAddsItsRules() throws Exception {
         Path rules = tempDir.resolve("rules.json");
         Files.write(rules, ("{\"rules\": [{\"id\": \"kr-mobile\","
