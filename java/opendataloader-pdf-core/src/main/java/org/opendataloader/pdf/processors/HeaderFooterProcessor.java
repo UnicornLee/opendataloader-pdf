@@ -40,6 +40,7 @@ import org.verapdf.wcag.algorithms.semanticalgorithms.utils.listLabelsDetection.
 import java.util.*;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -258,11 +259,28 @@ public class HeaderFooterProcessor {
      * <p>A real page header/footer repeats on most pages of the document: the "本文件為草擬本…"
      * warning of that same document covers 192/193 pages whereas its section titles cover at most
      * 28/193 = 14.5%, so requiring half of the pages separates the two cases while still accepting
-     * a two-sided pattern (odd pages share one header, even pages another — exactly 50%). Values
-     * that match through a list-label sequence (page numbers "1", "2", "3", …) never reach this
-     * check because they are not identical-value matches.</p>
+     * a two-sided pattern (odd pages share one header, even pages another — exactly 50%).</p>
+     *
+     * <p>The same share is required of a list-label sequence. Genuine page numbers ("1", "2", "3",
+     * …) cover every page, whereas labels that only appear on a few pages are body headings that
+     * happen to be numbered: in {@code 202612081796643943416052778.pdf} the appendix titles
+     * "附件1", "附件2", "附件3" sit at the top of the last three pages of eight, read as an
+     * incrementing label sequence, and all three pages lost their title to the header detection
+     * (3 of 8 pages = 37.5%).</p>
      */
     private static final double MIN_REPEATED_VALUE_PAGE_RATIO = 0.5;
+
+    /**
+     * A label run inside a header/footer candidate: Arabic digits ("1", "12"), a Roman numeral
+     * token ("IV"), or a standalone Latin letter ("a"). Replaced by
+     * {@link #SEQUENCE_LABEL_MARKER} to compare the skeletons of two candidates (see
+     * {@link #getSequenceSkeleton}).
+     */
+    private static final Pattern SEQUENCE_LABEL_PATTERN = Pattern.compile(
+        "\\d+|(?<![A-Za-z])[IVXLCDM]+(?![A-Za-z])|(?<![A-Za-z])[A-Za-z](?![A-Za-z])");
+
+    /** Stands in for a label run in the skeleton of a header/footer candidate. */
+    private static final String SEQUENCE_LABEL_MARKER = "#";
 
     private static List<Integer> getNumberOfHeaderOrFooterContentsForEachPage(List<List<IObject>> sortedContents,
                                                                              boolean isHeaderDetection,
@@ -324,9 +342,10 @@ public class HeaderFooterProcessor {
         private final Set<Integer> acceptedPages = new HashSet<>();
 
         /**
-         * Pages whose candidate matched only because it is identical to the candidate of a
-         * neighbouring page, but does not repeat on enough pages of the document to be a repeating
-         * header/footer (see {@link #MIN_REPEATED_VALUE_PAGE_RATIO}).
+         * Pages whose candidate matched a neighbouring page, but does not repeat on enough pages of
+         * the document to be a repeating header/footer: either a value that is not repeated often
+         * enough, or a list-label sequence that does not cover enough pages (see
+         * {@link #MIN_REPEATED_VALUE_PAGE_RATIO}).
          */
         private final Set<Integer> nonRepeatingPages = new HashSet<>();
     }
@@ -527,8 +546,10 @@ public class HeaderFooterProcessor {
      * identical to the value on the neighbouring page is dropped when that value does not repeat on
      * enough pages of the document (see {@link #MIN_REPEATED_VALUE_PAGE_RATIO}).
      *
-     * <p>Pages that matched through a list-label sequence keep the previous behaviour, so page
-     * numbers and other incrementing labels are still recognised as headers/footers.</p>
+     * <p>Pages that matched through a list-label sequence are dropped when the sequence they belong
+     * to does not cover enough pages (see {@link #getCoveredSequencePages}). Page numbers "1", "2",
+     * "3", … cover the document and stay headers/footers; a numbered run of body headings such as
+     * "附件1", "附件2", "附件3" on the last three pages is kept as body content.</p>
      *
      * @param contents       the candidates of the current level ({@code null} for pages that did
      *                       not reach this level)
@@ -538,11 +559,10 @@ public class HeaderFooterProcessor {
      */
     private static void applyRepeatedValueCoverage(List<IObject> contents, Set<Integer> matchedPages,
                                                    Set<Integer> identicalPages, LevelMatches levelMatches) {
-        if (identicalPages.isEmpty()) {
-            levelMatches.acceptedPages.addAll(matchedPages);
-            return;
-        }
         int minPages = Math.max(2, (int) Math.ceil(contents.size() * MIN_REPEATED_VALUE_PAGE_RATIO));
+        Set<Integer> sequencePages = new HashSet<>(matchedPages);
+        sequencePages.removeAll(identicalPages);
+        Set<Integer> coveredSequencePages = getCoveredSequencePages(contents, sequencePages, minPages);
         Map<String, Integer> pagesPerValue = new HashMap<>();
         for (IObject candidate : contents) {
             String value = candidate == null ? null : getRepetitionValue(candidate);
@@ -552,7 +572,11 @@ public class HeaderFooterProcessor {
         }
         for (Integer pageNumber : matchedPages) {
             if (!identicalPages.contains(pageNumber)) {
-                levelMatches.acceptedPages.add(pageNumber);
+                if (coveredSequencePages.contains(pageNumber)) {
+                    levelMatches.acceptedPages.add(pageNumber);
+                } else {
+                    levelMatches.nonRepeatingPages.add(pageNumber);
+                }
                 continue;
             }
             IObject candidate = contents.get(pageNumber);
@@ -563,6 +587,54 @@ public class HeaderFooterProcessor {
                 levelMatches.nonRepeatingPages.add(pageNumber);
             }
         }
+    }
+
+    /**
+     * Returns the pages of those list-label sequences that cover at least {@code minPages} pages.
+     *
+     * <p>Labels are grouped by their skeleton — the text with every label run ("1", "IV", "a")
+     * replaced by a marker — so the page numbers "1" … "8" all share the skeleton "…" while
+     * "附件1", "附件2", "附件3" share "附件". A skeleton covering only a few pages of the document
+     * carries numbered body headings rather than a repeated footer, so all of its pages are left
+     * out. Grouping by skeleton keeps two different numbered runs on neighbouring pages from
+     * propping each other up.</p>
+     *
+     * @param contents      the candidates of the current level ({@code null} for pages that did
+     *                      not reach this level)
+     * @param sequencePages pages that matched through a list-label sequence
+     * @param minPages      the number of pages such a sequence has to cover
+     * @return the pages of the sequences that cover enough pages
+     */
+    private static Set<Integer> getCoveredSequencePages(List<IObject> contents, Set<Integer> sequencePages,
+                                                        int minPages) {
+        Set<Integer> coveredPages = new HashSet<>(sequencePages.size());
+        if (sequencePages.size() < minPages) {
+            return coveredPages;
+        }
+        Map<String, List<Integer>> pagesPerSequence = new HashMap<>();
+        for (Integer pageNumber : sequencePages) {
+            IObject candidate = contents.get(pageNumber);
+            String skeleton = getSequenceSkeleton(candidate == null ? null : getRepetitionValue(candidate));
+            pagesPerSequence.computeIfAbsent(skeleton, key -> new ArrayList<>()).add(pageNumber);
+        }
+        for (List<Integer> pages : pagesPerSequence.values()) {
+            if (pages.size() >= minPages) {
+                coveredPages.addAll(pages);
+            }
+        }
+        return coveredPages;
+    }
+
+    /**
+     * Skeleton of a list-label candidate: its text with every label run replaced by
+     * {@link #SEQUENCE_LABEL_MARKER}. Candidates of one sequence share their skeleton, so the pages
+     * of a sequence can be counted without decoding the labels themselves.
+     *
+     * @param value the text of the candidate, or {@code null}
+     * @return the skeleton of the text, or {@code null} when the candidate carries no text
+     */
+    private static String getSequenceSkeleton(String value) {
+        return value == null ? null : SEQUENCE_LABEL_PATTERN.matcher(value).replaceAll(SEQUENCE_LABEL_MARKER);
     }
 
     /**

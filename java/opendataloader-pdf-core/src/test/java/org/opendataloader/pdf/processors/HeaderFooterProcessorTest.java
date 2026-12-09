@@ -414,6 +414,131 @@ public class HeaderFooterProcessorTest {
         }
     }
 
+    /**
+     * Tests that a short run of numbered body headings at the top of the last pages is not taken
+     * for a page header.
+     *
+     * <p>Reproduces {@code 202612081796643943416052778.pdf}: a genuine header repeats on all eight
+     * pages, while the appendix titles "附件1", "附件2", "附件3" open the last three pages only.
+     * Their labels form an arithmetic sequence, which the list-label detection reads as an
+     * incrementing header, so before the coverage guard the three titles were stripped from the
+     * output and only survived in the {@code header_and_footer} section of the JSON.</p>
+     */
+    @Test
+    public void testNumberedAppendixTitlesStayInBody() {
+        initContainers();
+        StaticContainers.setKeepLineBreaks(true);
+        double pageHeight = 841.92;
+        String[] appendixTitles = {null, null, null, null, null, "附件1", "附件2", "附件3"};
+        int totalPages = appendixTitles.length;
+
+        List<List<IObject>> contents = new ArrayList<>();
+        for (int page = 0; page < totalPages; page++) {
+            List<IObject> pageContents = new ArrayList<>();
+            // Genuine header: the same running line on every page.
+            pageContents.add(textLine(page, 56.7, pageHeight - 40.0, 481.9, pageHeight - 30.0, 9.0,
+                "存续期服务系统 https://cxqfw.cfae.cn"));
+            // Top of the page: the appendix title on the last three pages, body text on the others.
+            String topText = appendixTitles[page] == null ? "正文段落" + page : appendixTitles[page];
+            pageContents.add(textLine(page, 56.7, pageHeight - 55.0, 320.0, pageHeight - 41.0, 12.0,
+                topText));
+            contents.add(pageContents);
+        }
+
+        HeaderFooterProcessor.processHeadersAndFooters(contents, false);
+
+        for (int page = 0; page < totalPages; page++) {
+            List<IObject> pageContents = contents.get(page);
+            StringBuilder dbg = new StringBuilder("DBGPAGE " + page + ":");
+            for (IObject obj : pageContents) {
+                dbg.append(" |").append(obj.getClass().getSimpleName());
+                if (obj instanceof CustomSemanticParagraph) {
+                    dbg.append("<").append(((CustomSemanticParagraph) obj).getValue()).append(">");
+                } else if (obj instanceof SemanticHeaderOrFooter) {
+                    dbg.append("<").append(headerFooterText((SemanticHeaderOrFooter) obj)).append(">");
+                }
+            }
+            System.out.println(dbg);
+            System.out.println("DBGTYPE " + page + ":" + ((SemanticHeaderOrFooter) pageContents.get(0)).getSemanticType());
+            if (appendixTitles[page] == null) {
+                continue;
+            }
+            boolean foundTitle = false;
+            for (IObject obj : pageContents) {
+                if (!(obj instanceof SemanticHeaderOrFooter) && obj instanceof CustomSemanticParagraph
+                        && appendixTitles[page].equals(((CustomSemanticParagraph) obj).getValue())) {
+                    foundTitle = true;
+                    break;
+                }
+            }
+            Assertions.assertTrue(foundTitle, "Page " + page + ": the appendix title \""
+                + appendixTitles[page] + "\" must stay in the body instead of becoming a header");
+        }
+    }
+
+    /**
+     * Tests that a page-number sequence covering the whole document is still recognised as a
+     * footer, so the coverage guard only drops sequences that cover a few pages.
+     */
+    @Test
+    public void testPageNumberSequenceOnEveryPageIsStillAFooter() {
+        initContainers();
+        double pageHeight = 841.92;
+        int totalPages = 8;
+
+        List<List<IObject>> contents = new ArrayList<>();
+        for (int page = 0; page < totalPages; page++) {
+            List<IObject> pageContents = new ArrayList<>();
+            pageContents.add(textLine(page, 56.7, pageHeight - 120.0, 320.0, pageHeight - 100.0, 11.0,
+                "正文段落" + page));
+            pageContents.add(textLine(page, 290.0, 30.0, 300.0, 42.0, 9.0, String.valueOf(page + 1)));
+            contents.add(pageContents);
+        }
+
+        HeaderFooterProcessor.processHeadersAndFooters(contents, false);
+
+        for (int page = 0; page < totalPages; page++) {
+            List<IObject> pageContents = contents.get(page);
+            IObject lastContent = pageContents.get(pageContents.size() - 1);
+            Assertions.assertTrue(lastContent instanceof SemanticHeaderOrFooter,
+                "Page " + page + ": the page number must still be a footer");
+            Assertions.assertEquals(SemanticType.FOOTER,
+                ((SemanticHeaderOrFooter) lastContent).getSemanticType());
+        }
+    }
+
+    /**
+     * Tests that a page-number sequence written with its label inside a phrase ("第1页") still
+     * counts as one sequence covering the document, even though the labels form a different
+     * skeleton from the bare numbers of {@link #testPageNumberSequenceOnEveryPageIsStillAFooter}.
+     */
+    @Test
+    public void testPageNumberPhraseOnEveryPageIsStillAFooter() {
+        initContainers();
+        double pageHeight = 841.92;
+        int totalPages = 8;
+
+        List<List<IObject>> contents = new ArrayList<>();
+        for (int page = 0; page < totalPages; page++) {
+            List<IObject> pageContents = new ArrayList<>();
+            pageContents.add(textLine(page, 56.7, pageHeight - 120.0, 320.0, pageHeight - 100.0, 11.0,
+                "正文段落" + page));
+            pageContents.add(textLine(page, 290.0, 30.0, 340.0, 42.0, 9.0, "第" + (page + 1) + "页"));
+            contents.add(pageContents);
+        }
+
+        HeaderFooterProcessor.processHeadersAndFooters(contents, false);
+
+        for (int page = 0; page < totalPages; page++) {
+            List<IObject> pageContents = contents.get(page);
+            IObject lastContent = pageContents.get(pageContents.size() - 1);
+            Assertions.assertTrue(lastContent instanceof SemanticHeaderOrFooter,
+                "Page " + page + ": \"第" + (page + 1) + "页\" must still be a footer");
+            Assertions.assertEquals(SemanticType.FOOTER,
+                ((SemanticHeaderOrFooter) lastContent).getSemanticType());
+        }
+    }
+
     private String headerFooterText(SemanticHeaderOrFooter headerOrFooter) {
         StringBuilder text = new StringBuilder();
         for (IObject content : headerOrFooter.getContents()) {
