@@ -2116,7 +2116,7 @@ public class ShapeRecognizer {
      * to readers and are almost always decorative backgrounds or table rows, not
      * chart elements that should be extracted as shapes.
      */
-    private static boolean isWhite(double[] color) {
+    static boolean isWhite(double[] color) {
         if (color == null) {
             return false;
         }

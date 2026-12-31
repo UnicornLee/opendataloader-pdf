@@ -67,6 +67,7 @@ import org.verapdf.wcag.algorithms.entities.content.IChunk;
 import org.verapdf.wcag.algorithms.entities.content.ImageChunk;
 import org.verapdf.wcag.algorithms.entities.content.LineArtChunk;
 import org.verapdf.wcag.algorithms.entities.content.LineChunk;
+import org.verapdf.wcag.algorithms.entities.content.LinesCollection;
 import org.verapdf.wcag.algorithms.entities.content.TextChunk;
 import org.verapdf.wcag.algorithms.entities.content.TextLine;
 import org.verapdf.wcag.algorithms.entities.geometry.BoundingBox;
@@ -1403,6 +1404,7 @@ public class DocumentProcessor {
         document.parseChunks();
         PathBoxBundle pathBoxes = extractPagePathBoxes(pdfName, pdDocument.getNumberOfPages());
         ShapeRecognizer.recognize(document, pathBoxes.fillBoxes, pathBoxes.curvedClosedPathBoxes);
+        removeWhiteLinesFromLinesCollection(document.getNumberOfPages());
         LinesPreprocessingConsumer linesPreprocessingConsumer = new LinesPreprocessingConsumer();
         linesPreprocessingConsumer.findTableBorders();
         /*linesPreprocessingConsumer.getTableBorders().forEach(builders -> builders.forEach(builder -> {
@@ -1410,6 +1412,39 @@ public class DocumentProcessor {
             boolean badTable = border.isBadTable();
         }));*/
         StaticContainers.setTableBordersCollection(new TableBordersCollection(linesPreprocessingConsumer.getTableBorders()));
+    }
+
+    /**
+     * Removes white (invisible on the default white page background) line chunks from the
+     * {@link LinesCollection} used for table border detection, before the borders are built.
+     *
+     * <p>Some report generators paint white filled rectangles behind table rows or text.
+     * veraPDF reports each such fill as a {@link LineChunk} whose stroke colour is white,
+     * and {@code LinesCollection} keeps every line chunk regardless of colour. The table
+     * border builder only filters by thickness ({@code width > 5.0} is dropped) and never
+     * checks the colour, so white bars take part in the border search. Their thickness
+     * widens the vertex radius, which inflates the coordinate clustering tolerance until
+     * neighbouring black grid lines merge into one boundary: rows collapse and white edges
+     * become extra columns.</p>
+     *
+     * <p>Only the {@code LinesCollection} is filtered; the page artifacts are left intact so
+     * shape recognition, PDF writing and graphic-region detection are unaffected.</p>
+     *
+     * @param pageCount number of pages in the document
+     */
+    private static void removeWhiteLinesFromLinesCollection(int pageCount) {
+        LinesCollection linesCollection = StaticContainers.getLinesCollection();
+        if (linesCollection == null) {
+            return;
+        }
+        for (int pageNumber = 0; pageNumber < pageCount; pageNumber++) {
+            linesCollection.getHorizontalLines(pageNumber).removeIf(
+                line -> ShapeRecognizer.isWhite(line.getStrokeColor()));
+            linesCollection.getVerticalLines(pageNumber).removeIf(
+                line -> ShapeRecognizer.isWhite(line.getStrokeColor()));
+            linesCollection.getSquares(pageNumber).removeIf(
+                line -> ShapeRecognizer.isWhite(line.getStrokeColor()));
+        }
     }
 
     /**
